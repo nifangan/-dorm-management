@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>公告管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://kit.fontawesome.com/4d55d05b63.js" crossorigin="anonymous"></script>
+    <style>
+       .loading { text-align: center; padding: 2rem; }
+       .error-message { color: #dc2626; font-size: 0.9em; margin-top: 0.5rem; }
+       .success-message { color: #10b981; font-size: 0.9em; margin-top: 0.5rem; }
+       .notice-card { transition: all 0.3s ease; }
+       .notice-card:hover { transform: translateY(-2px); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
+    </style>
+</head>
+<body class="min-h-screen bg-sky-100">
+    <div id="app">
+        <div class="container mx-auto p-6">
+            <h1 class="text-3xl font-bold mb-6">公告列表</h1>
+
+    <div v-if="isAdmin" class="mb-6 flex justify-between items-center">
+        <!-- 发布公告按钮 -->
+        <button 
+            @click="openCreateNoticeModal" 
+            class="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 flex items-center transition-all duration-200 shadow-sm"
+        >
+            <i class="fas fa-plus mr-2"></i> 发布新公告
+        </button>
+        
+        <!-- 搜索区域 -->
+        <div class="flex items-center space-x-2">
+            <!-- 搜索输入框 -->
+            <input 
+                v-model="searchTerm" 
+                @keyup.enter="searchNotices" 
+                type="text" 
+                placeholder="搜索公告..." 
+                class="border border-gray-300 rounded-lg px-4 py-2 w-full min-w-[200px] focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+            >
+            
+            <!-- 搜索按钮 -->
+            <button 
+                @click="searchNotices" 
+                class="bg-sky-500 text-white px-4 py-2 rounded-lg hover:bg-sky-600 transition-all duration-200 flex items-center justify-center"
+            >
+                <i class="fas fa-search mr-1"></i> 搜索
+            </button>
+            
+            <!-- 重置按钮 - 增强可见性 -->
+            <button 
+                @click="resetSearch" 
+                class="text-white bg-red-500 px-4 py-2 rounded-lg hover:bg-red-600 transition-all duration-200 flex items-center justify-center"
+                :class="{ 'opacity-50 cursor-not-allowed': !searchTerm }"
+                :disabled="!searchTerm"
+            >
+                <i class="fas fa-times-circle mr-1"></i> 重置
+            </button>
+        </div>
+    </div>
+
+
+            <!-- 公告列表 -->
+            <div v-if="isAdmin || (notices.length > 0 && !isAdmin)" class="bg-white rounded shadow">
+                <div v-if="loading" class="loading">加载中...</div>
+                <div v-else-if="notices.length === 0" class="p-4 text-gray-500">暂无公告</div>
+
+                <div v-for="notice in notices" :key="notice.id" class="p-6 border-b border-sky-100 notice-card">
+                    <div class="flex justify-between items-start">
+                        <h3 class="text-lg font-medium text-gray-700">
+                            {{ notice.title }}
+                        </h3>
+                        <span class="text-sm text-gray-500">
+                            {{ notice.created_at | formatDate }}
+                        </span>
+                    </div>
+                    <p class="mt-2 text-gray-500">{{ notice.content }}</p>
+                    
+                 <!-- 管理员操作按钮 -->
+                 <div v-if="isAdmin" class="mt-4 flex gap-2">
+                     <button 
+                         @click="editNotice(notice)" 
+                         class="px-4 py-2 flex items-center justify-center text-black bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-all duration-200"
+                         title="编辑公告"
+                     >
+                         <i class="fas fa-edit text-blue-600 mr-2"></i>
+                         <span>编辑</span>
+                     </button>
+                     <button 
+                         @click="deleteNotice(notice.id)" 
+                         class="px-4 py-2 flex items-center justify-center text-black bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-all duration-200"
+                         title="删除公告"
+                     >
+                         <i class="fas fa-trash-alt text-red-600 mr-2"></i>
+                         <span>删除</span>
+                     </button>
+                 </div>
+                </div>
+                
+                <!-- 分页控件 - 移动到公告列表外部底部 -->
+                <div v-if="isAdmin && notices.length > 0" class="p-4 flex justify-between items-center">
+                    <div class="text-sm text-gray-500">
+                        显示 {{ (currentPage - 1) * pageSize + 1 }}-{{ Math.min(currentPage * pageSize, totalCount) }} 条，共 {{ totalCount }} 条
+                    </div>
+                    <div class="flex space-x-1">
+                        <button 
+                            @click="prevPage" 
+                            :disabled="currentPage === 1" 
+                            class="px-3 py-1 rounded border hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            上一页
+                        </button>
+                        <button 
+                            v-for="page in Math.ceil(totalCount / pageSize)" 
+                            :key="page" 
+                            @click="goToPage(page)" 
+                            :class="{
+                                'px-3 py-1 rounded border bg-sky-500 text-white': page === currentPage,
+                                'px-3 py-1 rounded border hover:bg-gray-100': page !== currentPage
+                            }"
+                        >
+                            {{ page }}
+                        </button>
+                        <button 
+                            @click="nextPage" 
+                            :disabled="currentPage >= Math.ceil(totalCount / pageSize)" 
+                            class="px-3 py-1 rounded border hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            下一页
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 创建/编辑公告模态框 -->
+            <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                <div class="bg-white rounded-lg w-full max-w-md p-6 shadow-xl transform transition-all">
+                    <h3 class="text-xl font-bold mb-4">{{ editingNotice.id ? '编辑公告' : '发布公告' }}</h3>
+                    
+                    <div class="mb-4">
+                        <label class="block text-gray-700 text-sm font-bold mb-2">标题</label>
+                        <input 
+                            type="text" 
+                            v-model="editingNotice.title" 
+                            class="shadow appearance-none border rounded w-full py-2 px-3 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        >
+                    </div>
+                    
+                    <div class="mb-6">
+                        <label class="block text-gray-700 text-sm font-bold mb-2">内容</label>
+                        <textarea 
+                            v-model="editingNotice.content" 
+                            rows="4" 
+                            class="shadow appearance-none border rounded w-full py-2 px-3 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        ></textarea>
+                    </div>
+                    
+                    <div class="flex justify-end gap-4">
+                        <button 
+                            @click="closeModal" 
+                            class="bg-gray-200 text-gray-700 px-4 py-2 rounded hover:bg-gray-300"
+                        >
+                            取消
+                        </button>
+                        <button 
+                            @click="saveNotice" 
+                            class="bg-sky-500 text-white px-4 py-2 rounded hover:bg-sky-600"
+                        >
+                            {{ editingNotice.id ? '保存修改' : '发布' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+        createApp({
+            data() {
+                return {
+                    notices: [],
+                    loading: false,
+                    message: null,
+                    isAdmin: false,
+                    showModal: false,
+                    editingNotice: {
+                        id: null,
+                        title: '',
+                        content: ''
+                    },
+                    currentPage: 1,
+                    pageSize: 3,
+                    totalCount: 0,
+                    searchTerm: '',
+                    originalNotices: []
+                };
+            },
+            mounted() {
+                const token = localStorage.getItem('token');
+                if (token) {
+                    // 解析JWT获取用户角色
+                    const decoded = JSON.parse(atob(token.split('.')[1]));
+                    this.isAdmin = decoded.role === 'admin';
+                    this.fetchNotices();
+                }
+            },
+            methods: {
+                // 获取公告列表
+                async fetchNotices() {
+                    this.loading = true;
+                    try {
+                        const token = localStorage.getItem('token');
+                        const res = await fetch(`http://localhost:3000/api/notices?page=${this.currentPage}&limit=${this.pageSize}`, {
+                            headers: { 
+                                'Authorization': `Bearer ${token}`,
+                                'Content-Type': 'application/json'
+                            }
+                        });
+
+                        console.log('Fetch notices response:', res);
+                        
+                        if (!res.ok) {
+                            const errorData = await res.json();
+                            throw new Error(errorData.error || `获取公告失败: ${res.status}`);
+                        }
+                        
+                        const data = await res.json();
+                        console.log('Fetched notices:', data);
+                        
+                        this.notices = data.data;
+                        this.totalCount = data.total;
+                        this.originalNotices = [...this.notices]; // 保存原始数据用于搜索
+                    } catch (error) {
+                        console.error('Fetch notices error:', error);
+                        this.showMessage('error', error.message);
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+
+                // 搜索公告
+                searchNotices() {
+                    if (!this.searchTerm.trim()) {
+                        this.notices = [...this.originalNotices];
+                        return;
+                    }
+                    
+                    const term = this.searchTerm.toLowerCase().trim();
+                    this.notices = this.originalNotices.filter(notice => 
+                        notice.title.toLowerCase().includes(term) || 
+                        notice.content.toLowerCase().includes(term)
+                    );
+                },
+
+                // 重置搜索
+                resetSearch() {
+                    this.searchTerm = '';
+                    this.notices = [...this.originalNotices];
+                },
+
+                // 分页相关方法
+                prevPage() {
+                    if (this.currentPage > 1) {
+                        this.currentPage--;
+                        this.fetchNotices();
+                    }
+                },
+                
+                nextPage() {
+                    if (this.currentPage < Math.ceil(this.totalCount / this.pageSize)) {
+                        this.currentPage++;
+                        this.fetchNotices();
+                    }
+                },
+                
+                goToPage(page) {
+                    this.currentPage = page;
+                    this.fetchNotices();
+                },
+
+                // 打开创建公告模态框
+                openCreateNoticeModal() {
+                    this.editingNotice = {
+                        id: null,
+                        title: '',
+                        content: ''
+                    };
+                    this.showModal = true;
+                },
+
+                // 编辑公告
+                editNotice(notice) {
+                    this.editingNotice = { ...notice };
+                    this.showModal = true;
+                },
+
+                // 保存公告（创建/编辑）
+                async saveNotice() {
+                    if (!this.editingNotice.title || !this.editingNotice.content) {
+                        this.showMessage('error', '标题和内容不能为空');
+                        return;
+                    }
+
+                    try {
+                        const token = localStorage.getItem('token');
+                        const method = this.editingNotice.id ? 'PUT' : 'POST';
+                        const url = this.editingNotice.id 
+                            ? `http://localhost:3000/api/notices/${this.editingNotice.id}` 
+                            : 'http://localhost:3000/api/notices';
+                        
+                        console.log(`${method} request to ${url} with data:`, this.editingNotice);
+                        
+                        const res = await fetch(url, {
+                            method,
+                            headers: {
+                                'Authorization': `Bearer ${token}`,
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                title: this.editingNotice.title,
+                                content: this.editingNotice.content
+                            })
+                        });
+
+                        console.log(`${method} response:`, res);
+                        
+                        if (!res.ok) {
+                            const errorData = await res.json();
+                            throw new Error(errorData.error || `${method}请求失败: ${res.status}`);
+                        }
+                        
+                        this.showMessage('success', `${method === 'PUT' ? '更新' : '创建'}公告成功`);
+                        this.fetchNotices();
+                        this.closeModal();
+                    } catch (error) {
+                        console.error(`${method} error:`, error);
+                        this.showMessage('error', error.message);
+                    }
+                },
+
+                // 删除公告
+                async deleteNotice(id) {
+                    if (!confirm('确认删除此公告？')) return;
+                    
+                    try {
+                        const token = localStorage.getItem('token');
+                        const url = `http://localhost:3000/api/notices/${id}`;
+                        
+                        console.log(`DELETE request to ${url}`);
+                        
+                        const res = await fetch(url, {
+                            method: 'DELETE',
+                            headers: { 
+                                'Authorization': `Bearer ${token}`,
+                                'Content-Type': 'application/json'
+                            }
+                        });
+
+                        console.log('DELETE response:', res);
+                        
+                        if (!res.ok) {
+                            const errorData = await res.json();
+                            throw new Error(errorData.error || `删除失败: ${res.status}`);
+                        }
+                        
+                        this.showMessage('success', '删除公告成功');
+                        this.fetchNotices();
+                    } catch (error) {
+                        console.error('Delete error:', error);
+                        this.showMessage('error', error.message);
+                    }
+                },
+
+                // 关闭模态框
+                closeModal() {
+                    this.showModal = false;
+                },
+
+                // 显示提示信息
+                showMessage(type, text) {
+                    this.message = { type, text };
+                    setTimeout(() => this.message = null, 3000);
+                }
+            },
+            filters: {
+                // 日期格式化过滤器
+                formatDate(dateStr) {
+                    return new Date(dateStr).toLocaleString();
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

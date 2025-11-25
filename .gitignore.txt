@@ -1,0 +1,17 @@
+# 后端（Node.js）排除项（根据你的 backend 目录）
+backend/node_modules/  # 依赖包，体积大且无需提交
+backend/.env  # 环境变量（含数据库密码等敏感信息）
+backend/uploads/  # 上传的文件（动态生成，无需版本控制）
+backend/logs/  # 日志文件
+backend/.vscode/  # 编辑器配置（个人本地文件）
+backend/.idea/  # 若用 IDEA 开发，排除此文件夹
+
+# 前端排除项（根据你的 frontend 目录）
+frontend/.vscode/  # 编辑器配置
+frontend/.idea/
+frontend/*.log  # 可能的日志文件
+frontend/temp/  # 若有临时文件夹，需排除
+
+# 全局排除
+.DS_Store  # Mac 系统文件（Windows 可忽略）
+*.swp  # 临时交换文件

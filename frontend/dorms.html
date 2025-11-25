@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>宿舍分配 - 分页查询</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://kit.fontawesome.com/4d55d05b63.js" crossorigin="anonymous"></script>
+    <style>
+        .message { margin-top: 1rem; padding: 0.5rem 1rem; border-radius: 4px; }
+        .success { background-color: #10b9811a; color: #10b981; }
+        .error { background-color: #dc26261a; color: #dc2626; }
+        .pagination { margin-top: 2rem; display: flex; justify-content: center; gap: 0.5rem; }
+        .page-btn { padding: 0.375rem 0.75rem; border-radius: 4px; cursor: pointer; }
+        .page-btn.active { background-color: #646cff; color: white; }
+        .page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    </style>
+</head>
+<body class="min-h-screen bg-sky-100">
+    <div id="app">
+        <div class="container mx-auto p-6">
+            <h1 class="text-3xl font-bold mb-6">宿舍分配管理</h1>
+
+            <!-- 登录状态检查 -->
+            <div v-if="!isLoggedIn" class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
+                您尚未登录，请先 <a href="/login.html" class="text-red-500 hover:underline">登录</a>
+            </div>
+
+            <!-- 操作提示 -->
+            <div v-if="message" :class="message.type">{{ message.text }}</div>
+
+            <!-- 搜索控制已移除 -->
+            <div v-if="isLoggedIn" class="mb-6">
+                
+                <!-- 楼栋和楼层选择器 -->
+                <div class="flex items-center gap-4">
+                    <div>
+                        <label class="mr-2 font-medium">选择楼栋：</label>
+                        <select 
+                            v-model="selectedBuilding" 
+                            @change="onBuildingChange" 
+                            class="border rounded px-3 py-1"
+                        >
+                            <option v-for="building in sortedBuildings" :key="building" :value="building">
+                                第{{ building }}栋
+                            </option>
+                        </select>
+                    </div>
+                    
+                    <div>
+                        <label class="mr-2 font-medium">选择楼层：</label>
+                        <select 
+                            v-model="selectedFloor" 
+                            @change="onFloorChange" 
+                            class="border rounded px-3 py-1"
+                        >
+                            <option v-for="floor in availableFloors" :key="floor" :value="floor">
+                                {{ floor }}楼
+                            </option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 宿舍添加表单 -->
+            <form v-if="isLoggedIn" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+                <div>
+                    <label class="block text-gray-700 text-sm font-bold mb-2">宿舍号 <span class="text-red-500">*</span></label>
+                    <input 
+                        type="text" 
+                        v-model="dorm_room" 
+                        class="shadow appearance-none border rounded w-full py-2 px-3"
+                        :class="{ 'border-red-500': errors.dorm_room }"
+                    >
+                    <div v-if="errors.dorm_room" class="error-message">{{ errors.dorm_room }}</div>
+                </div>
+                <div>
+                    <label class="block text-gray-700 text-sm font-bold mb-2">可容纳人数 <span class="text-red-500">*</span></label>
+                    <input 
+                        type="number" 
+                        v-model="capacity" 
+                        min="1" 
+                        class="shadow appearance-none border rounded w-full py-2 px-3"
+                        :class="{ 'border-red-500': errors.capacity }"
+                    >
+                    <div v-if="errors.capacity" class="error-message">{{ errors.capacity }}</div>
+                </div>
+                <div class="md:col-span-2">
+                    <button 
+                        @click="createDorm" 
+                        class="bg-green-600 text-white px-6 py-2.5 rounded-lg hover:shadow-lg w-full"
+                    >
+                        创建宿舍
+                    </button>
+                </div>
+            </form>
+
+            <!-- 宿舍列表 -->
+            <div v-if="isLoggedIn" class="mt-8 bg-white rounded shadow">
+                <h2 class="text-xl font-bold mb-4 p-4 border-b border-sky-100">现有宿舍（共 {{ totalItems }} 条）</h2>
+                <div class="p-4">
+                    <!-- 只显示当前选中楼栋和楼层的宿舍 -->
+                    <div v-if="currentFloorDorms && currentFloorDorms.length > 0">
+                        <div class="mb-6">
+                            <h3 class="text-xl font-semibold mb-4 bg-sky-50 p-3 rounded">
+                                <i class="fas fa-building mr-2"></i>第{{ selectedBuilding }}栋{{ selectedFloor }}楼
+                            </h3>
+                            
+                            <!-- 显示当前楼层的宿舍 -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div v-for="dorm in currentFloorDorms" :key="dorm.id" class="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow">
+                                    <div class="flex justify-between items-start mb-2">
+                                        <h5 class="text-md font-bold flex items-center">
+                                            <i class="fas fa-door-open mr-2 text-blue-500"></i>
+                                            {{ dorm.dorm_room }}（{{ dorm.building }}栋{{ dorm.floor }}楼{{ dorm.roomNumber }}号）
+                                        </h5>
+                                        <button 
+                                            @click="deleteDorm(dorm)" 
+                                            class="bg-red-600 text-white px-3 py-1 rounded hover:bg-red-700 text-sm"
+                                            :disabled="dorm.currentOccupancy > 0"
+                                            :title="dorm.currentOccupancy > 0 ? '该宿舍还有学生入住，无法删除' : '删除宿舍'"
+                                        >
+                                            <i class="fas fa-trash-alt mr-1"></i>删除
+                                        </button>
+                                    </div>
+                                    
+                                    <div class="grid grid-cols-2 gap-2 text-sm text-gray-600">
+                                        <div class="flex items-center">
+                                            <i class="fas fa-users mr-1 text-green-500"></i>
+                                            容量：{{ dorm.capacity }} 人
+                                        </div>
+                                        <div class="flex items-center">
+                                            <i class="fas fa-chart-pie mr-1 text-purple-500"></i>
+                                            入住率：{{ dorm.occupancyRate || 0 }}%
+                                        </div>
+                                        <div class="flex items-center">
+                                            <i class="fas fa-user-check mr-1 text-orange-500"></i>
+                                            当前入住：{{ dorm.currentOccupancy || 0 }} 人
+                                        </div>
+                                        <div class="flex items-center">
+                                            <i class="fas fa-calendar-alt mr-1 text-gray-500"></i>
+                                            创建时间：{{ dorm.createdAt }}
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="mt-3">
+                                        <div class="text-sm font-medium text-gray-700 mb-1">入住学生：</div>
+                                        <div v-if="dorm.studentNames" class="flex flex-wrap gap-2">
+                                            <div v-for="(name, index) in dorm.studentNames.split(', ')" :key="index" class="bg-blue-50 text-blue-700 px-2 py-1 rounded text-xs">
+                                                <i class="fas fa-user mr-1"></i>{{ name }}
+                                            </div>
+                                        </div>
+                                        <div v-else class="text-gray-400 italic text-sm">暂无入住学生</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 无宿舍数据时的提示 -->
+                    <div v-else class="text-center py-10 text-gray-500">
+                        <i class="fas fa-building text-4xl mb-3 text-gray-300"></i>
+                        <p>暂无宿舍数据</p>
+                    </div>
+                </div>
+                <!-- 分页控件 -->
+                <div class="pagination">
+                    <button 
+                        @click="prevPage" 
+                        :disabled="currentPage === 1" 
+                        class="page-btn"
+                    >
+                        上一页
+                    </button>
+
+                    <span class="page-btn">
+                        第 {{ currentPage }} 页 / 共 {{ totalPages }} 页
+                    </span>
+
+                    <button 
+                        @click="nextPage" 
+                        :disabled="currentPage >= totalPages" 
+                        class="page-btn"
+                    >
+                        下一页
+                    </button>
+
+                    <select 
+                        v-model="itemsPerPage" 
+                        @change="changePageSize" 
+                        class="border rounded px-2 py-1"
+                    >
+                        <option value="10">每页10条</option>
+                        <option value="20">每页20条</option>
+                        <option value="50">每页50条</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+        createApp({
+            data() {
+                return {
+                    dorm_room: '',
+                    capacity: '',
+                    errors: {},
+                    message: null,
+                    isLoggedIn: false,
+                    
+                    // 分页相关状态
+                    currentPage: 1,
+                    itemsPerPage: 10,
+                    totalItems: 0,
+                    totalPages: 1,
+                    dorms: [],
+                    
+                    // 当前选中的楼栋和楼层
+                    selectedBuilding: '1',
+                    selectedFloor: '1'
+                  };
+            },
+            
+            computed: {
+                // 按楼栋和楼层分组的宿舍数据
+                groupedDorms() {
+                    // 创建分组对象
+                    const groups = {};
+                    
+                    // 遍历所有宿舍进行分组
+                    this.dorms.forEach(dorm => {
+                        const building = dorm.building;
+                        const floor = dorm.floor;
+                        
+                        // 确保楼栋分组存在
+                        if (!groups[building]) {
+                            groups[building] = {};
+                        }
+                        
+                        // 确保楼层分组存在
+                        if (!groups[building][floor]) {
+                            groups[building][floor] = [];
+                        }
+                        
+                        // 将宿舍添加到对应分组
+                        groups[building][floor].push(dorm);
+                    });
+                    
+                    // 返回分组后的结果，便于排序
+                    return groups;
+                },
+                
+                // 排序后的楼栋列表
+                sortedBuildings() {
+                    return Object.keys(this.groupedDorms).sort((a, b) => {
+                        // 数字排序
+                        if (!isNaN(a) && !isNaN(b)) {
+                            return parseInt(a) - parseInt(b);
+                        }
+                        // 字符串排序（如"未知"）
+                        return a.localeCompare(b);
+                    });
+                },
+                
+                // 当前选中楼栋的可用楼层
+                availableFloors() {
+                    if (this.groupedDorms[this.selectedBuilding]) {
+                        return Object.keys(this.groupedDorms[this.selectedBuilding]).sort((a, b) => {
+                            // 数字排序
+                            if (!isNaN(a) && !isNaN(b)) {
+                                return parseInt(a) - parseInt(b);
+                            }
+                            // 字符串排序
+                            return a.localeCompare(b);
+                        });
+                    }
+                    return [];
+                },
+                
+                // 当前选中楼层的宿舍列表
+                currentFloorDorms() {
+                    if (this.groupedDorms[this.selectedBuilding] && this.groupedDorms[this.selectedBuilding][this.selectedFloor]) {
+                        return this.groupedDorms[this.selectedBuilding][this.selectedFloor];
+                    }
+                    return [];
+                }
+            },
+            mounted() {
+                this.isLoggedIn = !!localStorage.getItem('token');
+                if (this.isLoggedIn) {
+                    this.fetchDorms().then(() => {
+                        // 确保默认显示第一栋一楼的宿舍信息
+                        this.ensureValidSelection();
+                    });
+                }
+            },
+            methods: {
+                // 确保选中的楼栋和楼层有数据，如果没有则自动选择第一个可用的
+                ensureValidSelection() {
+                    // 如果当前选中的楼栋不存在，选择第一个可用楼栋
+                    if (!this.groupedDorms[this.selectedBuilding] && this.sortedBuildings.length > 0) {
+                        this.selectedBuilding = this.sortedBuildings[0];
+                    }
+                       
+                    // 如果当前选中的楼层在当前楼栋中不存在，选择第一个可用楼层
+                    if (this.groupedDorms[this.selectedBuilding]) {
+                        const floors = this.availableFloors;
+                        if (!this.groupedDorms[this.selectedBuilding][this.selectedFloor] && floors.length > 0) {
+                            this.selectedFloor = floors[0];
+                        }
+                    }
+                },
+                // 获取宿舍列表（带分页和搜索）
+                async fetchDorms() {
+                    try {
+                        const token = localStorage.getItem('token');
+                        console.log('当前token:', token ? token.substring(0, 20) + '...' : '无');
+                        
+                        if (!token) {
+                            this.showMessage('error', '未找到登录令牌，请重新登录');
+                            // 跳转到登录页面
+                            setTimeout(() => {
+                                window.location.href = 'login.html';
+                            }, 1500);
+                            return;
+                        }
+
+                        const params = new URLSearchParams({
+                            page: this.currentPage,
+                            limit: this.itemsPerPage
+                        });
+
+                        // 添加楼栋和楼层筛选
+                        if (this.selectedBuilding && this.selectedBuilding !== '全部') {
+                            params.append('building', this.selectedBuilding);
+                        }
+                        if (this.selectedFloor && this.selectedFloor !== '全部') {
+                            params.append('floor', this.selectedFloor);
+                        }
+
+                        console.log('发送请求:', `http://localhost:3000/api/dorms?${params}`);
+                        const res = await fetch(`http://localhost:3000/api/dorms?${params}`, {
+                            headers: {
+                                'Authorization': `Bearer ${token}`,
+                                'Content-Type': 'application/json'
+                            }
+                        });
+
+                        if (!res.ok) {
+                            const errorData = await res.json().catch(() => ({}));
+                            const errorMessage = errorData.error || `获取宿舍列表失败: HTTP ${res.status}`;
+                            
+                            // 处理无效令牌错误
+                            if (errorMessage.includes('无效令牌') || errorMessage.includes('token') || res.status === 401) {
+                                this.showMessage('error', '登录已过期，请重新登录');
+                                localStorage.removeItem('token');
+                                localStorage.removeItem('user');
+                                setTimeout(() => {
+                                    window.location.href = 'login.html';
+                                }, 1500);
+                                return;
+                            }
+                            throw new Error(errorMessage);
+                        }
+
+                        const data = await res.json();
+                        // 适配不同的数据结构返回格式
+                        const dormList = data.dorms || data.data || [];
+                        
+                        this.dorms = dormList.map(dorm => {
+                            const dormRoom = dorm.dorm_room || dorm.dormRoom;
+                            // 解析宿舍号，提取楼栋、楼层和房间号
+                            const parsedInfo = this.parseDormNumber(dormRoom);
+                            return {
+                                ...dorm,
+                                dorm_room: dormRoom,
+                                building: parsedInfo.building,
+                                floor: parsedInfo.floor,
+                                roomNumber: parsedInfo.roomNumber
+                            };
+                        });
+                        
+                        this.totalItems = data.totalItems || data.total || 0;
+                        this.totalPages = Math.ceil(this.totalItems / this.itemsPerPage);
+                        
+                        // 确保选择有效
+                        this.ensureValidSelection();
+                        console.log('宿舍列表获取成功:', this.dorms.length, '条记录');
+                    } catch (error) {
+                        console.error('获取宿舍列表错误:', error);
+                        this.showMessage('error', error.message);
+                        this.dorms = [];
+                        this.totalItems = 0;
+                        this.totalPages = 1;
+                    }
+                },
+                
+                // 创建宿舍
+                async createDorm() {
+                    this.errors = {};
+                    if (!this.dorm_room.trim()) this.errors.dorm_room = '宿舍号不能为空';
+                    if (!this.capacity || this.capacity < 1) this.errors.capacity = '容量必须为正整数';
+                    if (Object.keys(this.errors).length > 0) return;
+
+                    try {
+                        const token = localStorage.getItem('token');
+                        const res = await fetch('http://localhost:3000/api/dorms', {
+                            method: 'POST',
+                            headers: {
+                                'Authorization': `Bearer ${token}`,
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                dorm_room: this.dorm_room,
+                                capacity: this.capacity
+                            })
+                        });
+
+                        if (res.status === 400) {
+                            const errorData = await res.json();
+                            throw new Error(errorData.error || '宿舍号已存在');
+                        }
+
+                        if (!res.ok) throw new Error('创建宿舍失败');
+                        this.showMessage('success', '宿舍创建成功');
+                        this.fetchDorms(); // 创建后刷新列表
+                        this.resetForm();
+                    } catch (error) {
+                        this.showMessage('error', error.message);
+                    }
+                },
+
+                // 搜索功能已移除
+                // searchDorms() {
+                //     this.currentPage = 1; // 搜索时重置到第一页
+                //     this.fetchDorms();
+                // },
+
+                // 分页控制
+                prevPage() {
+                    if (this.currentPage > 1) this.currentPage--;
+                    this.fetchDorms();
+                },
+
+                nextPage() {
+                    if (this.currentPage < this.totalPages) this.currentPage++;
+                    this.fetchDorms();
+                },
+
+                // 改变每页显示数量
+                changePageSize() {
+                    this.currentPage = 1; // 改变页数时重置到第一页
+                    this.fetchDorms();
+                },
+
+                resetForm() {
+                    this.dorm_room = '';
+                    this.capacity = '';
+                    this.errors = {};
+                },
+
+                async deleteDorm(dorm) {
+                    if (dorm.currentOccupancy > 0) {
+                        this.showMessage('error', '该宿舍还有学生入住，无法删除');
+                        return;
+                    }
+                    
+                    if (!confirm(`确定要删除宿舍 ${dorm.dorm_room} 吗？`)) {
+                        return;
+                    }
+                    
+                    try {
+                        const token = localStorage.getItem('token');
+                        const res = await fetch(`http://localhost:3000/api/dorms/${dorm.id}`, {
+                            method: 'DELETE',
+                            headers: {
+                                'Authorization': `Bearer ${token}`
+                            }
+                        });
+                        
+                        if (!res.ok) {
+                            const errorData = await res.json();
+                            throw new Error(errorData.error || '删除宿舍失败');
+                        }
+                        
+                        this.showMessage('success', '宿舍删除成功');
+                        this.fetchDorms(); // 删除后刷新列表
+                    } catch (error) {
+                        this.showMessage('error', error.message);
+                    }
+                },
+                
+                showMessage(type, text) {
+                    this.message = { type: type === 'success' ? 'success' : 'error', text };
+                    setTimeout(() => this.message = null, 3000);
+                },
+                
+                // 楼栋切换处理
+                onBuildingChange() {
+                    // 获取当前楼栋的可用楼层
+                    const floors = this.availableFloors;
+                    // 如果有可用楼层，选择第一个
+                    if (floors.length > 0) {
+                        this.selectedFloor = floors[0];
+                    }
+                },
+                
+                // 楼层切换处理
+                onFloorChange() {
+                    // 楼层切换时不需要额外处理，会自动更新显示
+                },
+                
+                // 解析宿舍号，提取楼栋、楼层和房间号信息
+                parseDormNumber(dormNumber) {
+                    // 确保是字符串类型
+                    dormNumber = String(dormNumber || '');
+                    // 移除可能的空格和连字符等非数字字符
+                    const cleanNumber = dormNumber.replace(/[^\d]/g, '');
+                    
+                    let building = '';
+                    let floor = '';
+                    let roomNumber = '';
+                    
+                    if (cleanNumber.length >= 4) {
+                        // 对于4位或更多位数的宿舍号 (如1120)
+                        // 第一位是楼栋，第二位是楼层，剩余位数是房间号
+                        building = cleanNumber.charAt(0);
+                        floor = cleanNumber.charAt(1);
+                        roomNumber = cleanNumber.substring(2);
+                    } else if (cleanNumber.length === 3) {
+                        // 对于3位宿舍号 (如305)
+                        // 第一位是楼栋，第二位是楼层，第三位是房间号
+                        building = cleanNumber.charAt(0);
+                        floor = cleanNumber.charAt(1);
+                        roomNumber = cleanNumber.charAt(2);
+                    } else if (cleanNumber.length === 2) {
+                        // 对于2位宿舍号 (如35)
+                        // 第一位是楼栋，第二位是房间号(假设1层)
+                        building = cleanNumber.charAt(0);
+                        floor = '1';
+                        roomNumber = cleanNumber.charAt(1);
+                    } else if (cleanNumber.length === 1) {
+                        // 对于1位宿舍号 (如5)
+                        // 默认为1栋1层，该数字为房间号
+                        building = '1';
+                        floor = '1';
+                        roomNumber = cleanNumber;
+                    } else {
+                        // 无法解析的情况，保持原样
+                        building = '未知';
+                        floor = '未知';
+                        roomNumber = dormNumber;
+                    }
+                    
+                    return {
+                        building,
+                        floor,
+                        roomNumber
+                    };
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

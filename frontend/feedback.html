@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>宿舍反馈系统</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Segoe UI", sans-serif;
+        }
+        body {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f0f2f5;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 2px 15px rgba(0,0,0,0.05);
+        }
+        .auth-status {
+            margin-bottom: 20px;
+            padding: 12px;
+            border-radius: 4px;
+            background: #e9ecef;
+        }
+        .form-group {
+            margin-bottom: 18px;
+        }
+        label {
+            display: block;
+            margin-bottom: 6px;
+            color: #1a73e8;
+            font-weight: 500;
+        }
+        input, textarea, select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            font-size: 14px;
+            transition: border-color 0.2s;
+        }
+        input:focus, textarea:focus, select:focus {
+            outline: none;
+            border-color: #1a73e8;
+        }
+        textarea {
+            min-height: 120px;
+            resize: vertical;
+        }
+        button {
+            padding: 10px 24px;
+            background: #1a73e8;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+        button:hover {
+            background: #1662c4;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .feedback-item {
+            border: 1px solid #f0f0f0;
+            border-radius: 4px;
+            padding: 18px;
+            margin-bottom: 18px;
+            transition: box-shadow 0.3s;
+        }
+        .feedback-item:hover {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+        }
+        .image-preview {
+            max-width: 120px;
+            margin-right: 10px;
+            margin-top: 10px;
+            border-radius: 4px;
+            border: 1px solid #eee;
+            transition: transform 0.3s;
+        }
+        .image-preview:hover {
+            transform: scale(1.05);
+        }
+        .admin-only {
+            display: none;
+        }
+        .pagination {
+            margin-top: 24px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            justify-content: center;
+        }
+        .action-btn {
+            background: #ff4444;
+            color: white;
+            padding: 6px 12px;
+            border-radius: 3px;
+            cursor: pointer;
+            display: inline-block;
+            margin-top: 12px;
+            transition: all 0.3s;
+        }
+        .action-btn:hover {
+            background: #cc0000;
+        }
+        .stats-group {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 24px;
+            margin-top: 24px;
+        }
+        .stat-item {
+            padding: 16px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .reply-section {
+            margin-top: 16px;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 4px;
+        }
+        .filter-group {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+        .filter-group input, .filter-group select {
+            flex: 1;
+            min-width: 150px;
+        }
+    </style>
+</head>
+<body>
+    <!-- 登录状态 -->
+    <div id="auth-status" class="auth-status"></div>
+
+    <!-- 反馈提交表单（用户专属，管理员隐藏） -->
+    <div class="container" id="feedback-submit-container">
+        <h2>提交宿舍反馈</h2>
+        <form id="feedback-form" enctype="multipart/form-data">
+            <div class="form-group">
+                <label>反馈类型：</label>
+                <select name="type" required>
+                    <option value="facility">设施问题</option>
+                    <option value="dormitory">宿舍管理</option>
+                    <option value="other">其他</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>详细描述：</label>
+                <textarea name="description" rows="4" required placeholder="请详细描述您遇到的问题..."></textarea>
+            </div>
+            <div class="form-group">
+                <label>联系电话：</label>
+                <input type="tel" name="phone" required pattern="[0-9]{11}" placeholder="请输入11位手机号码">
+            </div>
+            <div class="form-group">
+                <label>电子邮箱：</label>
+                <input type="email" name="email" placeholder="选填，用于接收处理结果">
+            </div>
+            <div class="form-group">
+                <label>上传图片（最多5张）：</label>
+                <input type="file" name="images" multiple accept="image/*" max="5">
+                <div id="image-preview" class="image-preview-container"></div>
+            </div>
+            <button type="button" id="submit-feedback">提交反馈</button>
+        </form>
+    </div>
+
+    <!-- 用户反馈列表（用户专属，管理员隐藏） -->
+    <div class="container" id="user-feedback-container">
+        <h2>我的反馈记录</h2>
+        <div class="filter-group">
+            <select id="filter-type">
+                <option value="">全部类型</option>
+                <option value="facility">设施问题</option>
+                <option value="dormitory">宿舍管理</option>
+                <option value="other">其他</option>
+            </select>
+            <select id="filter-status">
+                <option value="">全部状态</option>
+                <option value="pending">待处理</option>
+                <option value="resolved">已解决</option>
+            </select>
+            <input type="text" id="filter-keyword" placeholder="关键词搜索">
+            <button id="apply-filters">应用筛选</button>
+        </div>
+        <div id="feedback-list"></div>
+        <div id="pagination" class="pagination"></div>
+    </div>
+
+    <!-- 管理员面板（管理员专属） -->
+    <div class="container admin-only">
+        <h2>管理员面板</h2>
+        <div class="filter-group">
+            <input type="text" id="admin-filter-keyword" placeholder="关键词搜索（描述/电话/邮箱）">
+            <button id="admin-apply-filters">应用筛选</button>
+            <button id="admin-reset-filters">重置筛选</button>
+        </div>
+        <div class="stats-group">
+            <div class="stat-item">
+                <span>📊 总反馈数：</span>
+                <span id="total-stats">0</span>
+            </div>
+            <div class="stat-item">
+                <span>⚠️ 待处理：</span>
+                <span id="pending-stats">0</span>
+            </div>
+            <div class="stat-item">
+                <span>✅ 已解决：</span>
+                <span id="resolved-stats">0</span>
+            </div>
+            <div class="stat-item">
+                <span>📅 本周新增：</span>
+                <span id="this-week-stats">0</span>
+            </div>
+            <div class="stat-item">
+                <span>📈 解决率：</span>
+                <span id="resolved-rate">0%</span>
+            </div>
+        </div>
+        <h3>所有反馈管理</h3>
+        <div id="admin-feedback-list"></div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:3000/api/feedbacks';
+        let currentPage = 1;
+        let totalPages = 1;
+
+        // 初始化
+        async function init() {
+            checkAuthStatus();
+            await loadUserFeedbacks(); // 普通用户加载自己的反馈
+            loadAdminSection();       // 管理员加载面板
+        }
+
+        // 检查登录状态（核心：根据角色控制界面显示）
+        function checkAuthStatus() {
+            const token = localStorage.getItem('token');
+            const role = localStorage.getItem('role');
+            const statusDiv = document.getElementById('auth-status');
+            const feedbackSubmit = document.getElementById('feedback-submit-container');
+            const userFeedback = document.getElementById('user-feedback-container');
+            const adminPanel = document.querySelector('.admin-only');
+            
+            if (token) {
+                statusDiv.innerHTML = `已登录（角色：${role === 'admin' ? '管理员' : '用户'}） | <button onclick="logout()">退出</button>`;
+                // 根据角色切换界面
+                if (role === 'admin') {
+                    feedbackSubmit.style.display = 'none';  // 隐藏用户提交表单
+                    userFeedback.style.display = 'none';    // 隐藏用户反馈列表
+                    adminPanel.style.display = 'block';     // 显示管理员面板
+                } else {
+                    feedbackSubmit.style.display = 'block';  // 显示用户提交表单
+                    userFeedback.style.display = 'block';    // 显示用户反馈列表
+                    adminPanel.style.display = 'none';       // 隐藏管理员面板
+                }
+            } else {
+                // 未登录：隐藏所有功能
+                statusDiv.innerHTML = '<a href="/login">登录</a> | <a href="/register">注册</a>';
+                feedbackSubmit.style.display = 'none';
+                userFeedback.style.display = 'none';
+                adminPanel.style.display = 'none';
+            }
+        }
+
+        // 登出
+        function logout() {
+            localStorage.removeItem('token');
+            localStorage.removeItem('role');
+            checkAuthStatus();
+            alert('已成功退出登录');
+        }
+
+        // 提交反馈（仅用户可用，管理员已隐藏表单）
+        async function submitFeedback() {
+            const form = document.getElementById('feedback-form');
+            const formData = new FormData(form);
+            const token = localStorage.getItem('token');
+            
+            if (!token) return alert('请先登录');
+
+            // 简单验证
+            if (!formData.get('description').trim()) {
+                return alert('请填写反馈描述');
+            }
+            
+            if (!formData.get('phone').match(/^\d{11}$/)) {
+                return alert('请输入有效的11位手机号码');
+            }
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    body: formData,
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                if (response.ok) {
+                    alert('反馈提交成功！我们将尽快处理并回复您。');
+                    form.reset();
+                    document.getElementById('image-preview').innerHTML = '';
+                    await loadUserFeedbacks();
+                } else {
+                    const data = await response.json();
+                    alert(`错误：${data.error}`);
+                }
+            } catch (error) {
+                console.error('提交错误:', error);
+                alert('提交失败，请检查网络');
+            }
+        }
+
+        // 加载用户反馈（仅用户可用，管理员已隐藏列表）
+        async function loadUserFeedbacks(page = 1) {
+            currentPage = page;
+            const token = localStorage.getItem('token');
+            if (!token) return;
+
+            const filters = {
+                type: document.getElementById('filter-type').value,
+                status: document.getElementById('filter-status').value,
+                keyword: document.getElementById('filter-keyword').value,
+                page,
+                pageSize: 10
+            };
+
+            try {
+                const response = await fetch(`${API_URL}?${new URLSearchParams(filters)}`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                const data = await response.json();
+                if (response.ok) {
+                    renderFeedbacks(data.data, 'feedback-list');
+                    renderPagination(data.pagination);
+                } else {
+                    alert(`加载失败：${data.error}`);
+                }
+            } catch (error) {
+                console.error('加载错误:', error);
+                alert('加载反馈失败');
+            }
+        }
+
+        // 加载管理员面板（仅管理员可用）
+        async function loadAdminSection() {
+            const role = localStorage.getItem('role');
+            if (role !== 'admin') return;
+
+            await loadAdminFeedbacks(1, ''); // 初始加载无筛选
+            loadStatistics();
+        }
+
+        // 加载管理员反馈（修复模糊查询）
+        async function loadAdminFeedbacks(page = 1, keyword = '') {
+            const token = localStorage.getItem('token');
+            if (!token) return;
+        
+            try {
+                // 构建包含关键词的查询参数
+                const params = new URLSearchParams({
+                    page,
+                    keyword
+                });
+        
+                const response = await fetch(`${API_URL}/admin?${params}`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+        
+                const data = await response.json();
+                if (response.ok) {
+                    renderFeedbacks(data.data, 'admin-feedback-list', true);
+                } else {
+                    alert(`加载失败：${data.error}`);
+                }
+            } catch (error) {
+                console.error('管理员加载错误:', error);
+                alert('加载反馈失败');
+            }
+        }
+
+        // 加载统计数据（仅管理员可用）
+        async function loadStatistics() {
+            const token = localStorage.getItem('token');
+            if (!token) return;
+
+            try {
+                const response = await fetch(`${API_URL}/stats`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                const data = await response.json();
+                if (response.ok) {
+                    document.getElementById('total-stats').textContent = data.total;
+                    document.getElementById('pending-stats').textContent = data.pending;
+                    document.getElementById('resolved-stats').textContent = data.resolved;
+                    document.getElementById('this-week-stats').textContent = data.thisWeek;
+                    document.getElementById('resolved-rate').textContent = data.resolvedRate;
+                }
+            } catch (error) {
+                console.error('统计加载错误:', error);
+            }
+        }
+
+        // 渲染反馈列表（区分用户/管理员视图）
+        function renderFeedbacks(feedbacks, containerId, isAdmin = false) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+
+            if (feedbacks.length === 0) {
+                container.innerHTML = '<div class="text-center py-8 text-gray-500">暂无数据</div>';
+                return;
+            }
+
+            feedbacks.forEach(feedback => {
+                const div = document.createElement('div');
+                div.className = 'feedback-item';
+                div.innerHTML = `
+                    <div class="flex justify-between items-start mb-3">
+                        <h4>反馈ID：${feedback.id}</h4>
+                        <span class="px-2 py-1 rounded-full text-xs font-medium ${feedback.status === 'pending' ? 'bg-orange-100 text-orange-800' : 'bg-green-100 text-green-800'}">${feedback.status === 'pending' ? '待处理' : '已解决'}</span>
+                    </div>
+                    <div class="mb-2"><span class="font-medium">类型：</span>${feedback.type === 'facility' ? '设施问题' : feedback.type === 'dormitory' ? '宿舍管理' : '其他'}</div>
+                    <div class="mb-2"><span class="font-medium">描述：</span>${feedback.description}</div>
+                    <div class="mb-2"><span class="font-medium">联系电话：</span>${feedback.phone}</div>
+                    <div class="mb-2"><span class="font-medium">创建时间：</span>${new Date(feedback.create_time).toLocaleString()}</div>
+                    ${feedback.images.length > 0 ? 
+                        '<div class="mb-2"><span class="font-medium">图片预览：</span><div class="flex flex-wrap gap-2">' + 
+                        feedback.images.map(img => `<img src="http://localhost:3000/public/${img}" class="image-preview" onclick="openImagePreview('http://localhost:3000/public/${img}')">`).join('') + 
+                        '</div></div>' : ''}
+                `;
+
+                // 回复内容
+                if (feedback.reply_content) {
+                    div.innerHTML += `
+                        <div class="mt-3 p-3 bg-gray-50 rounded">
+                            <div class="font-medium text-gray-700">管理员回复：</div>
+                            <div>${feedback.reply_content}</div>
+                            <div class="text-xs text-gray-500 mt-1">回复时间：${new Date(feedback.reply_time).toLocaleString()}</div>
+                        </div>
+                    `;
+                }
+
+                // 操作按钮
+                if (isAdmin) {
+                    // 管理员操作
+                    div.innerHTML += `
+                        <div class="mt-4 flex gap-2">
+                            <button class="action-btn" onclick="deleteFeedback(${feedback.id}, true)">删除</button>
+                            ${feedback.status === 'pending' ? 
+                                `<button class="px-4 py-2 bg-blue-500 text-white rounded" onclick="showReplyModal(${feedback.id})">回复</button>` : ''
+                            }
+                        </div>
+                    `;
+                } else {
+                    // 用户操作
+                    div.innerHTML += `
+                        <div class="mt-4">
+                            <button class="action-btn" onclick="deleteFeedback(${feedback.id})">删除</button>
+                        </div>
+                    `;
+                }
+
+                container.appendChild(div);
+            });
+        }
+
+        // 显示回复模态框（管理员专用）
+        function showReplyModal(feedbackId) {
+            // 创建模态框
+            const modal = document.createElement('div');
+            modal.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50';
+            modal.innerHTML = `
+                <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4 shadow-xl transform transition-all">
+                    <h3 class="text-lg font-medium mb-4">回复反馈 #${feedbackId}</h3>
+                    <textarea id="modal-reply-content" class="w-full p-3 border border-gray-300 rounded mb-4" rows="4" placeholder="请输入回复内容..."></textarea>
+                    <div class="flex justify-end gap-3">
+                        <button onclick="document.body.removeChild(this.closest('div.fixed'))" class="px-4 py-2 border border-gray-300 rounded">取消</button>
+                        <button onclick="submitReply(${feedbackId})" class="px-4 py-2 bg-blue-500 text-white rounded">提交回复</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        // 提交回复（管理员专用）
+        async function submitReply(feedbackId) {
+            const content = document.getElementById('modal-reply-content').value;
+            const token = localStorage.getItem('token');
+            
+            if (!content.trim()) return alert('请输入回复内容');
+
+            try {
+                const response = await fetch(`${API_URL}/${feedbackId}/reply`, {
+                    method: 'PUT',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ content })
+                });
+
+                if (response.ok) {
+                    alert('回复成功');
+                    document.body.removeChild(document.querySelector('.fixed')); // 关闭模态框
+                    await loadAdminFeedbacks(currentPage, document.getElementById('admin-filter-keyword').value);
+                } else {
+                    const data = await response.json();
+                    alert(`回复失败：${data.error}`);
+                }
+            } catch (error) {
+                console.error('回复错误:', error);
+                alert('回复失败，请检查网络');
+            }
+        }
+
+        // 删除反馈（统一接口，后端处理权限）
+        async function deleteFeedback(feedbackId, isAdmin = false) {
+            const message = isAdmin 
+                ? '确认删除此反馈？此操作不可撤销。' 
+                : '确认删除此反馈？删除后将无法恢复。';
+                
+            if (!confirm(message)) return;
+            
+            const token = localStorage.getItem('token');
+            try {
+                const response = await fetch(`${API_URL}/${feedbackId}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                if (response.ok) {
+                    alert('删除成功');
+                    // 刷新当前页面的列表
+                    if (isAdmin) {
+                        await loadAdminFeedbacks(currentPage, document.getElementById('admin-filter-keyword').value);
+                    } else {
+                        await loadUserFeedbacks(currentPage);
+                    }
+                } else {
+                    const data = await response.json();
+                    alert(`删除失败：${data.error}`);
+                }
+            } catch (error) {
+                console.error('删除错误:', error);
+                alert('删除失败，请检查网络');
+            }
+        }
+
+        // 分页渲染（仅用户反馈列表使用）
+        function renderPagination(pagination) {
+            totalPages = Math.ceil(pagination.total / pagination.pageSize);
+            const paginationDiv = document.getElementById('pagination');
+            paginationDiv.innerHTML = `
+                <button onclick="loadUserFeedbacks(1)" ${currentPage === 1 ? 'disabled' : ''}>首页</button>
+                <button onclick="loadUserFeedbacks(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''}>上一页</button>
+                <span>第 ${currentPage} / ${totalPages} 页</span>
+                <button onclick="loadUserFeedbacks(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''}>下一页</button>
+                <button onclick="loadUserFeedbacks(${totalPages})" ${currentPage >= totalPages ? 'disabled' : ''}>末页</button>
+            `;
+        }
+
+        // 图片预览（放大显示）
+        function openImagePreview(src) {
+            const modal = document.createElement('div');
+            modal.className = 'fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-50';
+            modal.innerHTML = `
+                <div class="relative max-w-4xl w-full mx-4">
+                    <button onclick="document.body.removeChild(this.closest('div.fixed'))" class="absolute -top-12 right-0 text-white text-2xl">&times;</button>
+                    <img src="${src}" class="max-h-[80vh] mx-auto rounded">
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        // 图片预览（仅用户提交表单使用）
+        document.getElementById('feedback-form').addEventListener('change', (e) => {
+            if (e.target.name !== 'images') return;
+            
+            const previewDiv = document.getElementById('image-preview');
+            previewDiv.innerHTML = '';
+            
+            Array.from(e.target.files).forEach((file, index) => {
+                if (index >= 5) {
+                    alert('最多只能上传5张图片');
+                    return;
+                }
+                
+                const img = document.createElement('img');
+                img.className = 'image-preview';
+                img.src = URL.createObjectURL(file);
+                previewDiv.appendChild(img);
+            });
+        });
+
+        // 事件绑定
+        document.getElementById('submit-feedback')?.addEventListener('click', submitFeedback);
+        document.getElementById('apply-filters')?.addEventListener('click', () => loadUserFeedbacks(1));
+        document.getElementById('admin-apply-filters')?.addEventListener('click', () => {
+            const keyword = document.getElementById('admin-filter-keyword').value.trim();
+            loadAdminFeedbacks(1, keyword);
+        });
+        document.getElementById('admin-reset-filters')?.addEventListener('click', () => {
+            document.getElementById('admin-filter-keyword').value = '';
+            loadAdminFeedbacks(1, '');
+        });
+
+        // 初始化应用
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+    <title>宿舍管理 - 主界面</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" rel="stylesheet">
+    <!-- 使用开发版Vue便于调试 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    
+    <!-- 自定义Tailwind配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#165DFF',
+                        secondary: '#36CBCB',
+                        neutral: {
+                            100: '#F5F7FA',
+                            200: '#E4E7ED',
+                            300: '#C0C4CC',
+                            400: '#909399',
+                            500: '#606266',
+                            600: '#303133',
+                            700: '#1E1E1E'
+                        }
+                    },
+                    fontFamily: {
+                        inter: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .nav-active {
+                @apply bg-sky-100 text-primary font-medium;
+            }
+            .animate-fade-in {
+                animation: fadeIn 0.5s ease-in-out;
+            }
+            @keyframes fadeIn {
+                from { opacity: 0; }
+                to { opacity: 1; }
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-neutral-100 font-inter">
+    <div id="app">
+        <div class="flex min-h-screen">
+            <!-- 侧边导航 -->
+            <aside class="bg-white w-64 shadow-xl">
+                <div class="p-6">
+                    <h1 class="text-2xl font-bold text-neutral-700">宿舍管理</h1>
+                    <nav class="mt-6 space-y-2">
+                        <a href="students.html" class="flex items-center p-2 rounded hover:bg-sky-100 transition-colors duration-200">
+                            <i class="fas fa-users fa-fw mr-3"></i> 学生管理
+                        </a>
+                        
+                        <a href="dorms.html" class="flex items-center p-2 rounded hover:bg-sky-100 transition-colors duration-200">
+                            <i class="fas fa-building fa-fw mr-3"></i> 宿舍分配
+                        </a>
+                        
+                        <!-- 问题反馈链接 -->
+                        <a href="feedback.html" class="flex items-center p-2 rounded hover:bg-sky-100 transition-colors duration-200">
+                            <i class="fas fa-envelope fa-fw mr-3"></i> 问题反馈
+                        </a>
+
+                        <!-- 公告管理（仅管理员可见） -->
+                        <a v-if="user.role === 'admin'" href="notices.html" class="flex items-center p-2 rounded hover:bg-sky-100 transition-colors duration-200">
+                            <i class="fas fa-bullhorn fa-fw mr-3"></i> 公告管理
+                        </a>
+                    </nav>
+                </div>
+            </aside>
+
+            <!-- 主内容区 -->
+            <main class="flex-1 p-6 overflow-y-auto">
+                <div class="mb-6 flex justify-between items-center">
+                    <h2 class="text-2xl font-bold text-neutral-700">
+                        欢迎 {{ user.username }} ({{ user.role }})
+                    </h2>
+                    <button @click="logout" class="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition-colors duration-200 flex items-center">
+                        <i class="fas fa-sign-out-alt mr-2"></i> 退出登录
+                    </button>
+                </div>
+                
+                <!-- 系统通知（从公告API获取数据） -->
+                <div class="bg-white rounded-xl p-6 shadow-lg mb-6 animate-fade-in">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-lg font-semibold text-neutral-700">系统通知</h3>
+                        <a href="notices.html" class="text-primary text-sm hover:text-primary/80 transition-colors duration-200">
+                            查看全部 <i class="fas fa-angle-right ml-1"></i>
+                        </a>
+                    </div>
+                    
+                    <!-- 加载中状态 -->
+                    <div v-if="loadingNotices" class="py-8 text-center text-neutral-400">
+                        <i class="fas fa-spinner fa-spin text-2xl mb-3"></i>
+                        <p>正在加载通知...</p>
+                    </div>
+                    
+                    <!-- 加载错误状态 -->
+                    <div v-else-if="noticeError" class="py-8 text-center text-red-500">
+                        <i class="fas fa-exclamation-triangle text-4xl mb-3"></i>
+                        <p>{{ noticeError }}</p>
+                        <button @click="loadNotices" class="mt-4 text-primary hover:text-primary/80 transition-colors duration-200">
+                            <i class="fas fa-refresh mr-1"></i> 重新加载
+                        </button>
+                    </div>
+                    
+                    <!-- 无通知状态 -->
+                    <div v-else-if="notices.length === 0" class="py-8 text-center text-neutral-400">
+                        <i class="fas fa-bell-slash text-4xl mb-3"></i>
+                        <p>暂无通知</p>
+                    </div>
+                    
+                    <!-- 通知列表 -->
+                    <div v-else class="space-y-4">
+                        <div v-if="notices.length > 0" class="flex items-start p-3 rounded-lg bg-blue-50 border border-blue-100 animate-fade-in">
+                            <i class="fas fa-info-circle text-blue-500 mt-1 mr-3"></i>
+                            <div class="flex-1">
+                                <h4 class="font-medium text-neutral-700">{{ notices[0].title }}</h4>
+                                <p class="text-sm text-neutral-500 mt-1 line-clamp-2">{{ notices[0].content }}</p>
+                                <div class="flex justify-between items-center mt-2">
+                                    <span class="text-xs text-neutral-400">{{ formatDate(notices[0].created_at) }}</span>
+                                    <button class="text-primary text-xs hover:text-primary/80 transition-colors duration-200" @click="showNoticeDetail(notices[0])">
+                                        查看详情
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else class="text-center py-6 text-neutral-400">
+                            暂无公告信息
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 统计卡片 -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                    <!-- 宿舍总数 -->
+                    <div class="bg-white rounded-xl p-6 shadow-lg">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-neutral-500 text-sm">宿舍总数</p>
+                                <h3 class="text-3xl font-bold text-neutral-700 mt-1">
+                                    {{ loadingStats ? '加载中...' : totalDorms }}
+                                </h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
+                                <i class="fas fa-building text-blue-500 text-xl"></i>
+                            </div>
+                        </div>
+                        <div v-if="statsError" class="text-red-500 text-sm mt-2">
+                            {{ statsError }}
+                        </div>
+                        <div class="mt-4 flex items-center text-sm">
+                            <span class="text-green-500 flex items-center">
+                                <i class="fas fa-arrow-up mr-1"></i> 2.5%
+                            </span>
+                            <span class="text-neutral-400 ml-2">较上月</span>
+                        </div>
+                    </div>
+
+                    <!-- 入住学生 -->
+                    <div class="bg-white rounded-xl p-6 shadow-lg">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-neutral-500 text-sm">入住学生</p>
+                                <h3 class="text-3xl font-bold text-neutral-700 mt-1">
+                                    {{ loadingStats ? '加载中...' : totalStudents }}
+                                </h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center">
+                                <i class="fas fa-users text-green-500 text-xl"></i>
+                            </div>
+                        </div>
+                        <div v-if="statsError" class="text-red-500 text-sm mt-2">
+                            {{ statsError }}
+                        </div>
+                        <div class="mt-4 flex items-center text-sm">
+                            <span class="text-green-500 flex items-center">
+                                <i class="fas fa-arrow-up mr-1"></i> 5.3%
+                            </span>
+                            <span class="text-neutral-400 ml-2">较上月</span>
+                        </div>
+                    </div>
+
+                    <!-- 待处理反馈 -->
+                    <div class="bg-white rounded-xl p-6 shadow-lg">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-neutral-500 text-sm">待处理反馈</p>
+                                <h3 class="text-3xl font-bold text-neutral-700 mt-1">
+                                    {{ loadingStats ? '加载中...' : pendingFeedbacks }}
+                                </h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-full bg-yellow-100 flex items-center justify-center">
+                                <i class="fas fa-comment-dots text-yellow-500 text-xl"></i>
+                            </div>
+                        </div>
+                        <div v-if="statsError" class="text-red-500 text-sm mt-2">
+                            {{ statsError }}
+                        </div>
+                        <div class="mt-4 flex items-center text-sm">
+                            <span class="text-red-500 flex items-center">
+                                <i class="fas fa-arrow-up mr-1"></i> 1.2%
+                            </span>
+                            <span class="text-neutral-400 ml-2">较上月</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 最近反馈 -->
+                <div class="bg-white rounded-xl p-6 shadow-lg">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-lg font-semibold text-neutral-700">最近反馈</h3>
+                        <a href="feedback.html" class="text-primary text-sm hover:text-primary/80 transition-colors duration-200">
+                            查看全部 <i class="fas fa-angle-right ml-1"></i>
+                        </a>
+                    </div>
+                    <div v-if="recentFeedbacks.length === 0" class="py-8 text-center text-neutral-400">
+                        <p>暂无反馈记录</p>
+                    </div>
+                    <div v-else class="space-y-4">
+                        <div v-for="feedback in recentFeedbacks" :key="feedback.id" class="border-b border-neutral-100 pb-4">
+                            <div class="flex justify-between items-center mb-2">
+                                <h4 class="font-medium text-neutral-700">{{ feedback.type }}</h4>
+                                <span class="text-xs px-2 py-1 rounded-full" :class="{'bg-green-100 text-green-800': feedback.status === 'resolved', 'bg-yellow-100 text-yellow-800': feedback.status === 'pending'}">
+                                    {{ feedback.status === 'resolved' ? '已解决' : '处理中' }}
+                                </span>
+                            </div>
+                            <p class="text-sm text-neutral-500 line-clamp-2">{{ feedback.description }}</p>
+                            <div class="flex justify-between items-center mt-3">
+                                <span class="text-xs text-neutral-400">{{ formatDate(feedback.createTime) }}</span>
+                                <button class="text-primary text-xs hover:text-primary/80 transition-colors duration-200" @click="showFeedbackDetail(feedback)">
+                                    查看详情
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+        
+        <!-- 公告详情模态框 -->
+        <div v-if="showNoticeModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
+            <div class="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto animate-fade-in">
+                <div class="p-6 border-b border-neutral-200 flex justify-between items-center">
+                    <h3 class="text-lg font-semibold text-neutral-700">{{ selectedNotice.title }}</h3>
+                    <button @click="showNoticeModal = false" class="text-neutral-400 hover:text-neutral-600 transition-colors duration-200">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="p-6">
+                    <p class="text-neutral-600 mb-4 whitespace-pre-wrap">{{ selectedNotice.content }}</p>
+                    <p class="text-sm text-neutral-400">发布时间: {{ formatDate(selectedNotice.created_at) }}</p>
+                </div>
+                <div class="p-6 border-t border-neutral-200 flex justify-end">
+                    <button @click="showNoticeModal = false" class="px-4 py-2 bg-neutral-200 text-neutral-700 rounded-lg hover:bg-neutral-300 transition-colors duration-200">
+                        关闭
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+        
+        createApp({
+            data() {
+                return {
+                    user: { username: '加载中...', role: '加载中...' }, // 初始值避免闪烁
+                    recentFeedbacks: [],
+                    notices: [],
+                    loadingNotices: true,
+                    showNoticeModal: false,
+                    selectedNotice: {},
+                    noticeError: null,
+                    noticeRefreshInterval: null,
+                    totalDorms: 0,
+                    totalStudents: 0,
+                    pendingFeedbacks: 8,
+                    loadingStats: false,
+                    statsError: null,
+                };
+            },
+            mounted() {
+                this.checkLogin();
+                this.loadRecentFeedbacks();
+                this.loadNotices();
+                this.loadStats();
+                
+                // 设置定时刷新公告（每30秒刷新一次）
+                this.noticeRefreshInterval = setInterval(() => {
+                    this.loadNotices();
+                }, 30000);
+            },
+            beforeUnmount() {
+                // 组件卸载时清除定时器
+                if (this.noticeRefreshInterval) {
+                    clearInterval(this.noticeRefreshInterval);
+                }
+            },
+            methods: {
+                checkLogin() {
+                    const userInfo = localStorage.getItem('user');
+                    const token = localStorage.getItem('token');
+                    if (!userInfo || !token) {
+                        window.location.href = '/login.html';
+                        return;
+                    }
+                    try {
+                        this.user = JSON.parse(userInfo);
+                        if (!['admin', 'user'].includes(this.user.role)) {
+                            localStorage.clear();
+                            window.location.href = '/login.html';
+                        }
+                    } catch (error) {
+                        console.error('用户信息解析错误:', error);
+                        localStorage.clear();
+                        window.location.href = '/login.html';
+                    }
+                },
+                logout() {
+                    localStorage.clear();
+                    window.location.href = '/login.html';
+                },
+                loadRecentFeedbacks() {
+                    const records = localStorage.getItem('feedbackRecords');
+                    this.recentFeedbacks = records ? JSON.parse(records).slice(0, 3) : [];
+                },
+                showFeedbackDetail(feedback) {
+                    localStorage.setItem('selectedFeedback', JSON.stringify(feedback));
+                    window.location.href = 'feedback.html';
+                },
+                formatDate(dateString) {
+                    return new Date(dateString).toLocaleString();
+                },
+                async loadNotices() {
+                    this.loadingNotices = true;
+                    this.noticeError = null;
+                    
+                    try {
+                        const token = localStorage.getItem('token');
+                        const response = await fetch('http://localhost:3000/api/notices', {
+                            headers: {
+                                'Authorization': `Bearer ${token}`,
+                                'Content-Type': 'application/json'
+                            }
+                        });
+                        
+                        if (!response.ok) {
+                            throw new Error('获取公告失败');
+                        }
+                        
+                        const data = await response.json();
+                        // 获取最新的公告（按创建时间倒序排列）
+                        this.notices = Array.isArray(data.data) ? data.data : [];
+                        console.log('获取到的公告列表:', this.notices);
+                    } catch (error) {
+                        console.error('加载公告失败:', error);
+                        this.noticeError = '加载公告失败，请稍后重试';
+                    } finally {
+                        this.loadingNotices = false;
+                    }
+                },
+                async loadStats() {
+                    this.loadingStats = true;
+                    this.statsError = null;
+                    
+                    try {
+                        const token = localStorage.getItem('token');
+                        
+                        // 获取宿舍总数
+                        const dormsResponse = await fetch('http://localhost:3000/api/dorms', {
+                            headers: { 'Authorization': `Bearer ${token}` }
+                        });
+                        const dormsData = await dormsResponse.json();
+                        this.totalDorms = Array.isArray(dormsData.data) ? dormsData.data.length : 0;
+                        
+                        // 获取入住学生数量
+                        const studentsResponse = await fetch('http://localhost:3000/api/students', {
+                            headers: { 'Authorization': `Bearer ${token}` }
+                        });
+                        const studentsData = await studentsResponse.json();
+                        // 过滤有宿舍分配的学生作为入住学生
+                        this.totalStudents = Array.isArray(studentsData.data) 
+                            ? studentsData.data.filter(student => student.dorm_room).length 
+                            : 0;
+                        
+                        // 获取待处理反馈数量（仅管理员）
+                        if (this.user.role === 'admin') {
+                            const statsResponse = await fetch('http://localhost:3000/api/feedbacks/stats', {
+                                headers: { 'Authorization': `Bearer ${token}` }
+                            });
+                            const statsData = await statsResponse.json();
+                            this.pendingFeedbacks = statsData.pending || 0;
+                        }
+                    } catch (error) {
+                        console.error('加载统计数据失败:', error);
+                        this.statsError = '加载统计数据失败，请稍后重试';
+                    } finally {
+                        this.loadingStats = false;
+                    }
+                },
+                showNoticeDetail(notice) {
+                    this.selectedNotice = notice;
+                    this.showNoticeModal = true;
+                },
+            },
+        }).mount('#app');
+    </script>
+</body>
+</html>
